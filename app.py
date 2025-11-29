@@ -1,6 +1,5 @@
 import streamlit as st
 import pandas as pd
-import numpy as np
 import joblib
 
 # ==============================
@@ -18,10 +17,17 @@ lgbm, le = load_model_and_encoder()
 # DIET RECOMMENDATION FUNCTION
 # ==============================
 def get_diet_strategy(bp_category, current_features=None):
+    """
+    Return a structured diet recommendation dictionary
+    based on predicted BP category: 'high', 'low', or 'normal'.
+    """
     if bp_category == "high":
         return {
-            "title": "High BP Risk – Lower Sodium & Support Heart Health",
-            "summary": "Your BP is likely to be on the high side tomorrow. Focus on low-sodium, DASH-style meals.",
+            "goal": "Reduce sodium & support heart health",
+            "summary": (
+                "Your blood pressure is likely to be on the high side tomorrow. "
+                "Focus on low-sodium, DASH-style meals for the next 24 hours."
+            ),
             "sodium_target": "Aim for around 1500–2000 mg sodium today (unless your doctor said otherwise).",
             "focus_foods": [
                 "Fresh vegetables and salads",
@@ -39,17 +45,22 @@ def get_diet_strategy(bp_category, current_features=None):
                 "Very salty sauces (e.g. soy sauce)"
             ],
             "tips": [
-                "Taste food before adding salt – try herbs, garlic, lemon instead.",
-                "Check food labels and choose 'reduced salt' options.",
-                "Drink mainly water or unsweetened drinks."
+                "Taste food before adding salt – try herbs, garlic, lemon or spices instead.",
+                "Check food labels and choose 'reduced salt' or 'no added salt' options.",
+                "Drink mainly water or unsweetened drinks throughout the day."
             ]
         }
 
     elif bp_category == "low":
         return {
-            "title": "Low BP Risk – Avoid Drops in Blood Pressure",
-            "summary": "Your BP may be on the low side tomorrow. Keep hydrated and avoid long gaps without food.",
-            "sodium_target": "You may include a bit more salt than usual (if your doctor has not restricted salt).",
+            "goal": "Avoid drops in blood pressure",
+            "summary": (
+                "Your blood pressure may be on the low side tomorrow. "
+                "Focus on hydration and avoid long gaps without food."
+            ),
+            "sodium_note": (
+                "You may include a bit more salt than usual (if your doctor has not restricted salt)."
+            ),
             "focus_foods": [
                 "Soups and broths (not extremely salty, but not salt-free)",
                 "Whole grains: oats, rice, pasta, potatoes",
@@ -69,23 +80,26 @@ def get_diet_strategy(bp_category, current_features=None):
 
     else:  # "normal"
         return {
-            "title": "Stable BP – Maintain with a Balanced Plate",
-            "summary": "Your BP looks stable for tomorrow. Keep up a balanced, heart-friendly way of eating.",
+            "goal": "Maintain stable blood pressure",
+            "summary": (
+                "Your blood pressure looks stable for tomorrow. "
+                "Keep up a balanced, heart-friendly way of eating."
+            ),
             "sodium_target": "Aim for around 2000 mg sodium or as advised by your doctor.",
             "focus_foods": [
                 "Half plate vegetables and fruit",
-                "Quarter plate whole grains",
-                "Quarter plate lean protein",
+                "Quarter plate whole grains (rice, pap, pasta, wholewheat bread)",
+                "Quarter plate lean protein (chicken, fish, beans, eggs)",
                 "Healthy fats: olive oil, avocado, unsalted nuts"
             ],
             "limit_foods": [
                 "Very salty processed foods",
                 "Sugary drinks and sweets (keep as occasional treats)",
-                "Deep fried takeaway meals"
+                "Deep-fried takeaway meals"
             ],
             "tips": [
                 "Stay hydrated: aim for pale yellow urine.",
-                "Keep moving: walks, light exercise, activity breaks in the day.",
+                "Keep moving: walks, light exercise, or activity breaks during the day.",
                 "Try to keep roughly consistent meal times."
             ]
         }
@@ -94,9 +108,12 @@ def get_diet_strategy(bp_category, current_features=None):
 # STREAMLIT UI
 # ==============================
 st.title("Smartwatch BP Coach 🩺🥗")
-st.write("Predict tomorrow's blood pressure category from smartwatch-style data and get a tailored diet plan.")
+st.write(
+    "Predict **tomorrow's blood pressure category** from smartwatch-style data "
+    "and get a tailored 24-hour diet plan."
+)
 
-st.sidebar.header("Today's Inputs")
+st.sidebar.header("Today's inputs")
 
 avg_hr = st.sidebar.number_input("Average heart rate today (bpm)", 40, 140, 80)
 resting_hr = st.sidebar.number_input("Resting heart rate (bpm)", 40, 120, 70)
@@ -108,11 +125,12 @@ sodium_mg = st.sidebar.number_input("Estimated sodium intake today (mg)", 0, 800
 potassium_mg = st.sidebar.number_input("Estimated potassium intake today (mg)", 0, 6000, 3000)
 
 if st.button("Predict BP & Get Diet Plan"):
-    # 1) Build feature row
+    # 1) Build a single-row DataFrame with the same feature columns used in training
     feature_cols = [
         "avg_hr", "resting_hr", "hrv", "steps",
         "sleep_hours", "stress_level", "sodium_mg", "potassium_mg"
     ]
+
     x = pd.DataFrame([{
         "avg_hr": avg_hr,
         "resting_hr": resting_hr,
@@ -124,11 +142,12 @@ if st.button("Predict BP & Get Diet Plan"):
         "potassium_mg": potassium_mg
     }], columns=feature_cols)
 
-    # 2) Predict
+    # 2) Predict class
     pred_int = lgbm.predict(x)[0]
     pred_label = le.inverse_transform([pred_int])[0]
 
     st.subheader("Prediction for Tomorrow")
+
     if pred_label == "high":
         st.markdown("### 🟥 Predicted BP: **HIGH**")
     elif pred_label == "low":
@@ -136,11 +155,13 @@ if st.button("Predict BP & Get Diet Plan"):
     else:
         st.markdown("### 🟩 Predicted BP: **NORMAL**")
 
-    # 3) Diet recommendation
+    # 3) Get diet recommendation strategy
     strategy = get_diet_strategy(pred_label, current_features=x.iloc[0].to_dict())
 
-    st.subheader("Diet Plan for the Next 24 Hours")
+    st.subheader("Diet plan for the next 24 hours")
     st.write(f"**Goal:** {strategy['goal']}")
+
+    # Some categories use sodium_target, some sodium_note
     if "sodium_target" in strategy:
         st.write(f"**Sodium guidance:** {strategy['sodium_target']}")
     elif "sodium_note" in strategy:
@@ -161,4 +182,7 @@ if st.button("Predict BP & Get Diet Plan"):
     for t in strategy["tips"]:
         st.markdown(f"- {t}")
 
-    st.info("⚠️ This tool is for educational/demo purposes only and is not a medical device. Always follow advice from your doctor.")
+    st.info(
+        "⚠️ This tool is for educational/demo purposes only and is **not** a medical device. "
+        "Always follow advice from your doctor or healthcare provider."
+    )
